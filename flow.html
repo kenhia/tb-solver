@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Talebound flower path solver</title>
+<title>Talebound puzzle solver: flower paths</title>
 <style>
   :root {
     --bg: #17141c; --panel: #221e2a; --line: #3a3446; --text: #ece8f2; --muted: #a39cb3;
@@ -38,14 +38,20 @@
   .swatch.full::after { content: "✓"; position: absolute; right: 4px; top: 0; font-size: 12px; }
   .swatch.half::after { content: "1"; position: absolute; right: 5px; top: 1px; font-size: 11px; }
   .swatch.tool { background: #322c3d; color: var(--text); font-weight: 400; font-size: 13px; grid-column: span 2; }
+  .tabs { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+  .tabs h1 { margin: 0; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg a { padding: 7px 16px; color: var(--text); text-decoration: none; background: #322c3d; }
+  .seg a:hover { background: #3d364a; }
+  .seg a.here { background: var(--accent); color: #221a05; font-weight: 600; }
 </style>
 </head>
 <body>
 <main>
-  <header>
-    <h1>Talebound flower path solver</h1>
-    <a href="index.html">Piece-fitting puzzle solver →</a>
-  </header>
+  <div class="tabs">
+    <h1>Talebound puzzle solver</h1>
+    <nav class="seg" aria-label="Puzzle type"><a href="index.html">Piece fitting</a><a href="flow.html" class="here" aria-current="page">Flower paths</a></nav>
+  </div>
 
   <section class="panel">
     <div class="bar">
