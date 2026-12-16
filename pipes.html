@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Talebound puzzle solver: pipes</title>
+<style>
+  :root {
+    --bg: #17141c; --panel: #221e2a; --line: #3a3446; --text: #ece8f2; --muted: #a39cb3;
+    --accent: #f2b63d; --cell-off: #1d1a24; --steel: #9aa3b5; --water: #4fb3e8;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, "Segoe UI", sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px; display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; }
+  @media (max-width: 820px) { main { grid-template-columns: 1fr; } }
+  h1 { font-size: 20px; margin: 0; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .side { display: flex; flex-direction: column; gap: 14px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+  .bar label { color: var(--muted); display: flex; gap: 6px; align-items: center; }
+  input[type=number] { width: 56px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 6px; font: inherit; }
+  button { background: #322c3d; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; font: inherit; cursor: pointer; }
+  button:hover { background: #3d364a; }
+  button.primary { background: var(--accent); color: #221a05; border-color: var(--accent); font-weight: 600; padding: 9px 16px; width: 100%; font-size: 16px; }
+  button.primary:hover { filter: brightness(1.08); }
+  #boardWrap { overflow: auto; }
+  #board { display: block; user-select: none; max-width: 100%; height: auto; }
+  #board .port { cursor: pointer; }
+  #board .port:hover .dot { fill: var(--accent); opacity: .7; }
+  #status { margin-top: 10px; min-height: 22px; }
+  #status.bad { color: #ff8f8f; }
+  #status.good { color: #8fe0a0; }
+  .hint { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
+  #key { display: flex; flex-direction: column; gap: 8px; }
+  .keyrow { display: flex; align-items: center; gap: 12px; text-align: left; padding: 6px 10px; }
+  .keyrow svg { flex: none; background: var(--cell-off); border: 1px solid var(--line); border-radius: 4px; }
+  .keyrow .name { flex: 1; }
+  kbd { display: inline-block; min-width: 22px; text-align: center; background: var(--bg); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; font: 13px ui-monospace, Consolas, monospace; }
+  .check { display: flex; gap: 8px; align-items: flex-start; }
+  .check input { margin-top: 4px; }
+  .keys { margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: 13px; }
+  .keys li { margin-top: 5px; }
+  .tabs { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+  .tabs h1 { margin: 0; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg a { padding: 7px 16px; color: var(--text); text-decoration: none; background: #322c3d; }
+  .seg a:hover { background: #3d364a; }
+  .seg a.here { background: var(--accent); color: #221a05; font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <div class="tabs">
+    <h1>Talebound puzzle solver</h1>
+    <nav class="seg" aria-label="Puzzle type"><a href="index.html">Piece fitting</a><a href="flow.html">Flower paths</a><a href="pipes.html" class="here" aria-current="page">Pipes</a></nav>
+  </div>
+
+  <section class="panel">
+    <div class="bar">
+      <label>Rows <input type="number" id="rows" min="1" max="20"></label>
+      <label>Columns <input type="number" id="cols" min="1" max="20"></label>
+      <button id="clear">Clear grid</button>
+      <button id="edit" hidden>Back to editing</button>
+    </div>
+    <div id="boardWrap"><svg id="board" xmlns="http://www.w3.org/2000/svg"></svg></div>
+    <div id="status"></div>
+    <p class="hint">Click a square (or use the arrow keys), then type the piece that sits there. The selection moves on to the next square by itself. The yellow marks on the border are where water enters and leaves: click a border dot to add one, or a mark to remove it.</p>
+  </section>
+
+  <aside class="side">
+    <section class="panel">
+      <h2>Pieces</h2>
+      <div id="key"></div>
+      <ul class="keys">
+        <li><kbd>←</kbd> <kbd>↑</kbd> <kbd>↓</kbd> <kbd>→</kbd> move the selection</li>
+        <li><kbd>Space</kbd> or <kbd>0</kbd> leaves the square empty</li>
+        <li><kbd>Backspace</kbd> steps back and clears</li>
+        <li><kbd>R</kbd>, or a click on the selected square, turns its piece</li>
+        <li><kbd>Enter</kbd> solves</li>
+      </ul>
+    </section>
+    <button class="primary" id="solve">Solve</button>
+    <section class="panel">
+      <h2>Turns</h2>
+      <label class="check"><input type="checkbox" id="match"><span>I turned the pieces here to match the game. Highlight the ones I need to turn, and turn as few as possible.</span></label>
+      <p class="hint">Optional. Left off, the answer just shows which way every piece should face.</p>
+    </section>
+    <section class="panel">
+      <h2>Share</h2>
+      <button id="copy">Copy puzzle as text</button>
+      <p class="hint" id="copyNote">Copies the grid, to paste into a chat.</p>
+    </section>
+  </aside>
+</main>
+
+<script src="pipe-solver.js"></script>
+<script>
+(function () {
+  'use strict';
+  const KEY = 'tb-pipe-puzzle-v1';
+  const NS = 'http://www.w3.org/2000/svg';
+  const S = 56;                       // square size
+  const ML = 34, MT = 34, MR = 22, MB = 22; // room around the grid for numbers and openings
+  const GAP = 6;                      // space between a pipe end and the square's edge
+  const PIECES = [
+    { type: 'S', name: 'Straight', keys: ['1', 's'], mask: 10 },
+    { type: 'T', name: 'Tee', keys: ['2', 't'], mask: 14 },
+    { type: 'C', name: 'Curve', keys: ['3', 'c'], mask: 12 },
+  ];
+  const VEC = { 1: [0, -1], 2: [1, 0], 4: [0, 1], 8: [-1, 0] };
+  const OPP = { 1: 4, 2: 8, 4: 1, 8: 2 };
+  const SIDE_BIT = { N: 1, E: 2, S: 4, W: 8 };
+  const $ = (id) => document.getElementById(id);
+
+  let state = { rows: 9, cols: 7, types: [], masks: [], ports: ['N3', 'S3'], match: false };
+  let sel = { r: 0, c: 0 };
+  let solution = null;
+
+  function blank(rows, cols, old, empty) {
+    const out = [];
+    for (let r = 0; r < rows; r++) {
+      out.push([]);
+      for (let c = 0; c < cols; c++) out[r].push((old && old[r] && old[r][c]) || empty);
+    }
+    return out;
+  }
+  function portOk(p) {
+    const i = +p.slice(1);
+    return 'NSEW'.includes(p[0]) && i >= 0 && i < (p[0] === 'N' || p[0] === 'S' ? state.cols : state.rows);
+  }
+  function load() {
+    try {
+      const s = JSON.parse(localStorage.getItem(KEY));
+      if (s && s.rows && s.cols && Array.isArray(s.types) && Array.isArray(s.masks) && Array.isArray(s.ports)) state = s;
+    } catch (e) { /* start fresh */ }
+    state.types = blank(state.rows, state.cols, state.types, '');
+    state.masks = blank(state.rows, state.cols, state.masks, 0);
+    state.ports = state.ports.filter(portOk);
+  }
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* storage unavailable */ }
+  }
+
+  // ---- drawing ----
+  function el(name, attrs, parent) {
+    const e = document.createElementNS(NS, name);
+    for (const a in attrs) e.setAttribute(a, attrs[a]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  // One piece inside the square whose top-left corner is (x, y). The ends stop
+  // short of the square's edge so neighbouring pieces stay visibly separate.
+  function drawPiece(parent, x, y, mask, colour, opacity) {
+    const g = el('g', { opacity: opacity == null ? 1 : opacity, 'pointer-events': 'none' }, parent);
+    const cx = x + S / 2, cy = y + S / 2, reach = S / 2 - GAP;
+    const end = (bit) => [cx + VEC[bit][0] * reach, cy + VEC[bit][1] * reach];
+    const open = [1, 2, 4, 8].filter((b) => mask & b);
+    const paths = [];
+    if (open.length === 2 && OPP[open[0]] !== open[1]) {
+      const bend = 17;
+      const [a, b] = open;
+      const [ax, ay] = end(a), [bx, by] = end(b);
+      paths.push(`M${ax},${ay} L${cx + VEC[a][0] * bend},${cy + VEC[a][1] * bend} Q${cx},${cy} ${cx + VEC[b][0] * bend},${cy + VEC[b][1] * bend} L${bx},${by}`);
+    } else {
+      const left = new Set(open);
+      for (const b of [1, 2]) {
+        if (left.has(b) && left.has(OPP[b])) {
+          const [ax, ay] = end(b), [bx, by] = end(OPP[b]);
+          paths.push(`M${ax},${ay} L${bx},${by}`);
+          left.delete(b); left.delete(OPP[b]);
+        }
+      }
+      for (const b of left) { const [ax, ay] = end(b); paths.push(`M${cx},${cy} L${ax},${ay}`); }
+    }
+    const d = paths.join(' ');
+    el('path', { d, fill: 'none', stroke: '#0b090f', 'stroke-width': 18, 'stroke-linejoin': 'round' }, g);
+    el('path', { d, fill: 'none', stroke: colour, 'stroke-width': 13, 'stroke-linejoin': 'round' }, g);
+    el('path', { d, fill: 'none', stroke: '#ffffff', 'stroke-width': 3, 'stroke-linejoin': 'round', opacity: 0.35 }, g);
+    // A collar on each open end makes the ends easy to count.
+    for (const b of open) {
+      const [ex, ey] = end(b), [vx, vy] = VEC[b];
+      const along = 5, across = 21;
+      const w = vx ? along : across, h = vx ? across : along;
+      el('rect', {
+        x: ex - (vx > 0 ? along : vx < 0 ? 0 : across / 2), y: ey - (vy > 0 ? along : vy < 0 ? 0 : across / 2),
+        width: w, height: h, rx: 1.5, fill: colour, stroke: '#0b090f', 'stroke-width': 1.5,
+      }, g);
+    }
+    return g;
+  }
+
+  function portPlace(p) {
+    const i = +p.slice(1), side = p[0];
+    if (side === 'N') return { x: ML + i * S, y: MT - 18, w: S, h: 18, cx: ML + i * S + S / 2, cy: MT - 7, r: 0, c: i };
+    if (side === 'S') return { x: ML + i * S, y: MT + state.rows * S, w: S, h: 18, cx: ML + i * S + S / 2, cy: MT + state.rows * S + 7, r: state.rows - 1, c: i };
+    if (side === 'W') return { x: ML - 18, y: MT + i * S, w: 18, h: S, cx: ML - 7, cy: MT + i * S + S / 2, r: i, c: 0 };
+    return { x: ML + state.cols * S, y: MT + i * S, w: 18, h: S, cx: ML + state.cols * S + 7, cy: MT + i * S + S / 2, r: i, c: state.cols - 1 };
+  }
+  function allPortSlots() {
+    const out = [];
+    for (let c = 0; c < state.cols; c++) out.push('N' + c, 'S' + c);
+    for (let r = 0; r < state.rows; r++) out.push('W' + r, 'E' + r);
+    return out;
+  }
+
+  function renderBoard() {
+    const svg = $('board');
+    const w = ML + state.cols * S + MR, h = MT + state.rows * S + MB;
+    svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    svg.setAttribute('width', Math.min(w, 660));
+    svg.textContent = '';
+
+    for (let c = 0; c < state.cols; c++) {
+      el('text', { x: ML + c * S + S / 2, y: 9, 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': 12, fill: 'var(--muted)' }, svg).textContent = c + 1;
+    }
+    for (let r = 0; r < state.rows; r++) {
+      el('text', { x: 8, y: MT + r * S + S / 2, 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': 12, fill: 'var(--muted)' }, svg).textContent = r + 1;
+    }
+
+    for (let r = 0; r < state.rows; r++) for (let c = 0; c < state.cols; c++) {
+      const x = ML + c * S, y = MT + r * S;
+      const type = state.types[r][c], now = state.masks[r][c];
+      const want = solution ? solution.grid[r][c] : 0;
+      const turn = solution && state.match && want && want !== now;
+      el('rect', {
+        x: x + 0.5, y: y + 0.5, width: S - 1, height: S - 1,
+        fill: turn ? '#4a3a12' : 'var(--cell-off)', stroke: 'var(--line)',
+      }, svg);
+      if (!type) continue;
+      if (!solution) drawPiece(svg, x, y, now, 'var(--steel)');
+      else if (want) drawPiece(svg, x, y, want, turn ? 'var(--accent)' : 'var(--water)');
+      else drawPiece(svg, x, y, now, 'var(--steel)', 0.22);
+    }
+
+    for (const p of allPortSlots()) {
+      const at = portPlace(p), on = state.ports.includes(p);
+      const g = el('g', { class: 'port' }, svg);
+      el('title', {}, g).textContent = on ? 'Opening: click to remove' : 'Click to put an opening here';
+      el('rect', { x: at.x, y: at.y, width: at.w, height: at.h, fill: 'transparent' }, g);
+      if (on) {
+        const tall = p[0] === 'N' || p[0] === 'S';
+        el('rect', { x: at.cx - (tall ? 12 : 7), y: at.cy - (tall ? 7 : 12), width: tall ? 24 : 14, height: tall ? 14 : 24, rx: 3, fill: 'var(--accent)', stroke: '#0b090f', 'stroke-width': 1.5 }, g);
+      } else {
+        el('circle', { class: 'dot', cx: at.cx, cy: at.cy, r: 3, fill: 'var(--muted)', opacity: 0.35 }, g);
+      }
+      g.addEventListener('pointerdown', (ev) => { ev.preventDefault(); togglePort(p); });
+    }
+
+    if (!solution) {
+      el('rect', {
+        x: ML + sel.c * S + 2, y: MT + sel.r * S + 2, width: S - 4, height: S - 4, rx: 3,
+        fill: 'none', stroke: '#ffffff', 'stroke-width': 2.5, 'pointer-events': 'none',
+      }, svg);
+    }
+    $('rows').value = state.rows;
+    $('cols').value = state.cols;
+    $('match').checked = !!state.match;
+    $('edit').hidden = !solution;
+  }
+
+  function renderKey() {
+    const box = $('key');
+    box.textContent = '';
+    for (const p of PIECES) {
+      const b = document.createElement('button');
+      b.className = 'keyrow';
+      const svg = el('svg', { viewBox: `0 0 ${S} ${S}`, width: 44, height: 44 }, b);
+      drawPiece(svg, 0, 0, p.mask, 'var(--steel)');
+      const name = document.createElement('span');
+      name.className = 'name';
+      name.textContent = p.name;
+      b.appendChild(name);
+      const keys = document.createElement('span');
+      keys.innerHTML = `<kbd>${p.keys[0]}</kbd> or <kbd>${p.keys[1].toUpperCase()}</kbd>`;
+      b.appendChild(keys);
+      b.title = `Put a ${p.name.toLowerCase()} in the selected square`;
+      b.onclick = () => { place(p); b.blur(); };
+      box.appendChild(b);
+    }
+  }
+
+  // ---- editing ----
+  function setStatus(text, cls) {
+    const s = $('status');
+    s.textContent = text;
+    s.className = cls || '';
+  }
+  function summary() {
+    let n = 0;
+    for (const row of state.types) for (const t of row) if (t) n++;
+    const total = state.rows * state.cols, o = state.ports.length;
+    setStatus(`${state.rows} × ${state.cols} grid · ${n} of ${total} squares filled · ${o} opening${o === 1 ? '' : 's'}`);
+  }
+  function changed() {
+    solution = null;
+    save();
+    renderBoard();
+    summary();
+  }
+  function advance() {
+    if (sel.c + 1 < state.cols) sel.c++;
+    else if (sel.r + 1 < state.rows) { sel.r++; sel.c = 0; }
+  }
+  function retreat() {
+    if (sel.c > 0) sel.c--;
+    else if (sel.r > 0) { sel.r--; sel.c = state.cols - 1; }
+  }
+  function setCell(type, mask) {
+    state.types[sel.r][sel.c] = type;
+    state.masks[sel.r][sel.c] = mask;
+  }
+  function place(p) {
+    // Typing the same piece again keeps the way it was turned.
+    if (state.types[sel.r][sel.c] !== p.type) setCell(p.type, p.mask);
+    advance();
+    changed();
+  }
+  function turnSelected() {
+    const m = state.masks[sel.r][sel.c];
+    if (!m) return;
+    state.masks[sel.r][sel.c] = TBPipes.rotate(m);
+    changed();
+  }
+  function togglePort(p) {
+    const i = state.ports.indexOf(p);
+    if (i >= 0) state.ports.splice(i, 1); else state.ports.push(p);
+    changed();
+  }
+
+  $('board').addEventListener('pointerdown', (ev) => {
+    const box = $('board').getBoundingClientRect();
+    const scale = (ML + state.cols * S + MR) / box.width;
+    const c = Math.floor(((ev.clientX - box.left) * scale - ML) / S);
+    const r = Math.floor(((ev.clientY - box.top) * scale - MT) / S);
+    if (r < 0 || c < 0 || r >= state.rows || c >= state.cols) return;
+    ev.preventDefault();
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    if (!solution && sel.r === r && sel.c === c) { turnSelected(); return; }
+    sel = { r, c };
+    changed();
+  });
+
+  document.addEventListener('keydown', (ev) => {
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    const tag = ev.target && ev.target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    const k = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
+    const piece = PIECES.find((p) => p.keys.includes(k));
+    const move = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[k];
+    if (piece) {
+      place(piece);
+    } else if (move) {
+      sel.r = Math.max(0, Math.min(state.rows - 1, sel.r + move[0]));
+      sel.c = Math.max(0, Math.min(state.cols - 1, sel.c + move[1]));
+      changed();
+    } else if (k === '0' || k === '.' || (k === ' ' && tag !== 'BUTTON')) {
+      setCell('', 0); advance(); changed();
+    } else if (k === 'Backspace') {
+      retreat(); setCell('', 0); changed();
+    } else if (k === 'Delete') {
+      setCell('', 0); changed();
+    } else if (k === 'r') {
+      turnSelected();
+    } else if (k === 'Enter' && tag !== 'BUTTON') {
+      solve();
+    } else {
+      return;
+    }
+    ev.preventDefault();
+  });
+
+  // ---- controls ----
+  function resize() {
+    const rows = Math.max(1, Math.min(20, +$('rows').value || 1));
+    const cols = Math.max(1, Math.min(20, +$('cols').value || 1));
+    state.types = blank(rows, cols, state.types, '');
+    state.masks = blank(rows, cols, state.masks, 0);
+    state.rows = rows;
+    state.cols = cols;
+    state.ports = state.ports.filter(portOk);
+    sel = { r: Math.min(sel.r, rows - 1), c: Math.min(sel.c, cols - 1) };
+    changed();
+  }
+  $('rows').onchange = resize;
+  $('cols').onchange = resize;
+  $('clear').onclick = () => {
+    state.types = blank(state.rows, state.cols, null, '');
+    state.masks = blank(state.rows, state.cols, null, 0);
+    sel = { r: 0, c: 0 };
+    changed();
+  };
+  $('edit').onclick = () => { changed(); };
+  $('match').onchange = () => { state.match = $('match').checked; changed(); };
+
+  function solverPorts() {
+    return state.ports.map((p) => { const at = portPlace(p); return { r: at.r, c: at.c, side: SIDE_BIT[p[0]] }; });
+  }
+  function solve() {
+    setStatus('Solving…');
+    setTimeout(() => {
+      const t = performance.now();
+      const res = TBPipes.solve(state.types, state.masks, solverPorts(), { minimiseTurns: state.match, timeLimitMs: 5000 });
+      if (!res.ok) {
+        solution = null;
+        renderBoard();
+        setStatus(res.reason, 'bad');
+        return;
+      }
+      solution = res;
+      renderBoard();
+      const ms = Math.max(1, Math.round(performance.now() - t));
+      let filled = 0;
+      for (const row of state.types) for (const v of row) if (v) filled++;
+      const spare = filled - res.used;
+      let text = `Solved in ${ms} ms. ${res.used} piece${res.used === 1 ? '' : 's'} carry water`;
+      text += spare ? `; the ${spare} faint one${spare === 1 ? ' is' : 's are'} not needed.` : '.';
+      if (state.match) {
+        text += ` ${res.turned} need${res.turned === 1 ? 's' : ''} turning (yellow).`;
+        if (!res.optimal) text += ' There may be an answer with fewer turns; the search ran out of time.';
+      }
+      setStatus(text, 'good');
+    }, 20);
+  }
+  $('solve').onclick = solve;
+
+  $('copy').onclick = async () => {
+    const tok = (m) => (m ? ['N', 'E', 'S', 'W'].filter((ch) => m & SIDE_BIT[ch]).join('') : '.');
+    const grid = state.masks.map((row) => row.map(tok).join(' ')).join('\n');
+    const names = { N: 'top, column', S: 'bottom, column', W: 'left, row', E: 'right, row' };
+    const ports = state.ports.map((p) => `${names[p[0]]} ${+p.slice(1) + 1}`).join('; ') || 'none';
+    const text = `Talebound pipe grid (each square lists the sides its piece is open to; . = empty):\n${grid}\nOpenings: ${ports}\nTurned to match the game: ${state.match ? 'yes' : 'no'}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      $('copyNote').textContent = 'Copied.';
+    } catch (e) {
+      window.prompt('Copy this text:', text);
+    }
+  };
+
+  load();
+  renderKey();
+  renderBoard();
+  summary();
+})();
+</script>
+</body>
+</html>
