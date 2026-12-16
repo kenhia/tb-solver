@@ -61,6 +61,7 @@
       <label>Rows <input type="number" id="rows" min="1" max="20"></label>
       <label>Columns <input type="number" id="cols" min="1" max="20"></label>
       <button id="clear">Clear grid</button>
+      <button id="sample" title="Load the 7 by 9 puzzle from 15 December 2026, with every piece turned at random">Sample</button>
       <button id="edit" hidden>Back to editing</button>
     </div>
     <div id="boardWrap"><svg id="board" xmlns="http://www.w3.org/2000/svg"></svg></div>
@@ -107,6 +108,7 @@
     { type: 'S', name: 'Straight', keys: ['1', 's'], mask: 10 },
     { type: 'T', name: 'Tee', keys: ['2', 't'], mask: 14 },
     { type: 'C', name: 'Curve', keys: ['3', 'c'], mask: 12 },
+    { type: 'X', name: 'Cross', keys: ['4', 'x'], mask: 15 },
   ];
   const VEC = { 1: [0, -1], 2: [1, 0], 4: [0, 1], 8: [-1, 0] };
   const OPP = { 1: 4, 2: 8, 4: 1, 8: 2 };
@@ -387,6 +389,20 @@
   $('clear').onclick = () => {
     state.types = blank(state.rows, state.cols, null, '');
     state.masks = blank(state.rows, state.cols, null, 0);
+    sel = { r: 0, c: 0 };
+    changed();
+  };
+  // The 7 x 9 puzzle from 15 December 2026, pieces only; it has one answer.
+  const SAMPLE = ['CSCTTSC', 'CTTTSCS', 'TCSCTTC', 'CTSTTCC', 'TTTTSCC', 'CTCSCCS', 'CTSTTSC', 'CTCSSST', 'SCSTSTC'];
+  $('sample').onclick = () => {
+    state.rows = SAMPLE.length;
+    state.cols = SAMPLE[0].length;
+    state.types = SAMPLE.map((row) => [...row]);
+    state.masks = state.types.map((row) => row.map((t) => {
+      const ways = TBPipes.ORIENTS[t];
+      return ways[Math.floor(Math.random() * ways.length)];
+    }));
+    state.ports = ['N3', 'S3'];
     sel = { r: 0, c: 0 };
     changed();
   };
