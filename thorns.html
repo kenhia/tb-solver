@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Talebound puzzle solver: thorns</title>
+<style>
+  :root {
+    --bg: #17141c; --panel: #221e2a; --line: #3a3446; --text: #ece8f2; --muted: #a39cb3;
+    --accent: #f2b63d; --cell-off: #1d1a24;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, "Segoe UI", sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px; display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; }
+  @media (max-width: 820px) { main { grid-template-columns: 1fr; } }
+  h1 { font-size: 20px; margin: 0; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .side { display: flex; flex-direction: column; gap: 14px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+  .bar label { color: var(--muted); display: flex; gap: 6px; align-items: center; }
+  input[type=number] { width: 56px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 6px; font: inherit; }
+  button { background: #322c3d; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; font: inherit; cursor: pointer; }
+  button:hover { background: #3d364a; }
+  button.primary { background: var(--accent); color: #221a05; border-color: var(--accent); font-weight: 600; padding: 9px 16px; width: 100%; font-size: 16px; }
+  button.primary:hover { filter: brightness(1.08); }
+  #boardWrap { overflow: auto; }
+  #board { display: block; user-select: none; touch-action: none; max-width: 100%; height: auto; cursor: pointer; }
+  #status { margin-top: 10px; min-height: 22px; }
+  #status.bad { color: #ff8f8f; }
+  #status.good { color: #8fe0a0; }
+  .hint { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
+  #tools { display: flex; flex-direction: column; gap: 8px; }
+  .tool { display: flex; align-items: center; gap: 12px; text-align: left; padding: 6px 10px; border-width: 2px; }
+  .tool svg { flex: none; background: var(--cell-off); border: 1px solid var(--line); border-radius: 4px; }
+  .tool.sel { border-color: #fff; }
+  .tool small { display: block; color: var(--muted); }
+  .tabs { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+  .tabs h1 { margin: 0; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg a { padding: 7px 16px; color: var(--text); text-decoration: none; background: #322c3d; }
+  .seg a:hover { background: #3d364a; }
+  .seg a.here { background: var(--accent); color: #221a05; font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <div class="tabs">
+    <h1>Talebound puzzle solver</h1>
+    <nav class="seg" aria-label="Puzzle type"><a href="index.html">Piece fitting</a><a href="flow.html">Flower paths</a><a href="pipes.html">Pipes</a><a href="thorns.html" class="here" aria-current="page">Thorns</a></nav>
+  </div>
+
+  <section class="panel">
+    <div class="bar">
+      <label>Rows <input type="number" id="rows" min="1" max="12"></label>
+      <label>Columns <input type="number" id="cols" min="1" max="12"></label>
+      <button id="clear">Clear thorns</button>
+      <button id="sample" title="Load the 6 by 6 puzzle from 17 December 2026">Sample</button>
+      <button id="edit" hidden>Back to editing</button>
+    </div>
+    <div id="boardWrap"><svg id="board" xmlns="http://www.w3.org/2000/svg"></svg></div>
+    <div id="status"></div>
+    <p class="hint" id="hint"></p>
+  </section>
+
+  <aside class="side">
+    <section class="panel">
+      <h2>Editing</h2>
+      <div id="tools"></div>
+      <p class="hint">Click or drag across the grid. Use "Shape" when the puzzle is not a full rectangle.</p>
+    </section>
+    <button class="primary" id="solve">Solve</button>
+    <section class="panel">
+      <h2>Share</h2>
+      <button id="copy">Copy puzzle as text</button>
+      <p class="hint" id="copyNote">Copies the grid, to paste into a chat.</p>
+    </section>
+  </aside>
+</main>
+
+<script src="thorn-solver.js"></script>
+<script>
+(function () {
+  'use strict';
+  const KEY = 'tb-thorn-puzzle-v1';
+  const NS = 'http://www.w3.org/2000/svg';
+  const S = 64;            // square size
+  const ML = 26, MT = 26;  // room for the row and column numbers
+  const GAP = -1;
+  const $ = (id) => document.getElementById(id);
+  const HINT_EDIT = 'Mark every mushroom that has thorns, then press Solve.';
+  const HINT_SOLVE = 'Click the ringed mushrooms in game, in any order. Click each one here as you go and the board follows along; a wrong click in game can be clicked here too, and the rings adjust.';
+
+  let state = { rows: 6, cols: 6, cells: [] };
+  let tool = 'thorn';
+  let marks = null;        // while solving: marks[r][c] is true for a mushroom still to click
+  let paint = null;        // value being painted during a drag
+
+  function blank(rows, cols, old) {
+    const out = [];
+    for (let r = 0; r < rows; r++) {
+      out.push([]);
+      for (let c = 0; c < cols; c++) out[r].push(old && old[r] && old[r][c] !== undefined ? old[r][c] : 0);
+    }
+    return out;
+  }
+  function load() {
+    try {
+      const s = JSON.parse(localStorage.getItem(KEY));
+      if (s && s.rows && s.cols && Array.isArray(s.cells)) state = s;
+    } catch (e) { /* start fresh */ }
+    state.cells = blank(state.rows, state.cols, state.cells);
+  }
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* storage unavailable */ }
+  }
+
+  // ---- drawing ----
+  function el(name, attrs, parent) {
+    const e = document.createElementNS(NS, name);
+    for (const a in attrs) e.setAttribute(a, attrs[a]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function drawMushroom(parent, x, y, thorns) {
+    const g = el('g', { 'pointer-events': 'none' }, parent);
+    const cx = x + S / 2, cy = y + S / 2;
+    if (thorns) {
+      // A bramble: a spiked green ring with orange tips behind the mushroom.
+      const spikes = 12, pts = [], tips = [];
+      for (let i = 0; i < spikes * 2; i++) {
+        const a = (Math.PI * i) / spikes, rad = i % 2 ? 17 : 29;
+        pts.push(`${(cx + Math.cos(a) * rad).toFixed(1)},${(cy + 3 + Math.sin(a) * rad).toFixed(1)}`);
+        if (i % 2 === 0) tips.push([cx + Math.cos(a) * 27, cy + 3 + Math.sin(a) * 27]);
+      }
+      el('polygon', { points: pts.join(' '), fill: '#3f9b2d', stroke: '#b8ff5c', 'stroke-width': 1.5, 'stroke-linejoin': 'round' }, g);
+      for (const [tx, ty] of tips) el('circle', { cx: tx, cy: ty, r: 2.6, fill: '#ff7a2e' }, g);
+    }
+    el('rect', { x: cx - 4.5, y: cy + 1, width: 9, height: 16, rx: 3.5, fill: '#e9e2ee', stroke: '#0b090f', 'stroke-width': 1.5 }, g);
+    el('path', {
+      d: `M${cx - 17},${cy + 4} Q${cx - 17},${cy - 17} ${cx},${cy - 17} Q${cx + 17},${cy - 17} ${cx + 17},${cy + 4} Q${cx},${cy + 9} ${cx - 17},${cy + 4} Z`,
+      fill: '#d8235f', stroke: '#0b090f', 'stroke-width': 1.5, 'stroke-linejoin': 'round',
+    }, g);
+    el('path', { d: `M${cx - 9},${cy - 7} Q${cx - 5},${cy - 13} ${cx + 2},${cy - 13}`, fill: 'none', stroke: '#ff9fc0', 'stroke-width': 2.5, 'stroke-linecap': 'round' }, g);
+    return g;
+  }
+
+  function renderBoard() {
+    const svg = $('board');
+    const w = ML + state.cols * S + 4, h = MT + state.rows * S + 4;
+    svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    svg.setAttribute('width', Math.min(w, 660));
+    svg.textContent = '';
+    for (let c = 0; c < state.cols; c++) {
+      el('text', { x: ML + c * S + S / 2, y: 12, 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': 12, fill: 'var(--muted)' }, svg).textContent = c + 1;
+    }
+    for (let r = 0; r < state.rows; r++) {
+      el('text', { x: 10, y: MT + r * S + S / 2, 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': 12, fill: 'var(--muted)' }, svg).textContent = r + 1;
+    }
+    for (let r = 0; r < state.rows; r++) for (let c = 0; c < state.cols; c++) {
+      const x = ML + c * S, y = MT + r * S, v = state.cells[r][c];
+      const mark = marks && marks[r][c];
+      if (v === GAP) {
+        el('rect', { x: x + 4.5, y: y + 4.5, width: S - 9, height: S - 9, rx: 4, fill: 'none', stroke: 'var(--line)', 'stroke-dasharray': '3 5' }, svg);
+        continue;
+      }
+      el('rect', { x: x + 0.5, y: y + 0.5, width: S - 1, height: S - 1, fill: mark ? '#4a3a12' : 'var(--cell-off)', stroke: 'var(--line)' }, svg);
+      drawMushroom(svg, x, y, v === 1);
+      if (mark) el('rect', { x: x + 3, y: y + 3, width: S - 6, height: S - 6, rx: 8, fill: 'none', stroke: 'var(--accent)', 'stroke-width': 4, 'pointer-events': 'none' }, svg);
+    }
+    $('rows').value = state.rows;
+    $('cols').value = state.cols;
+    $('edit').hidden = !marks;
+    $('hint').textContent = marks ? HINT_SOLVE : HINT_EDIT;
+  }
+
+  function renderTools() {
+    const box = $('tools');
+    box.textContent = '';
+    const defs = [
+      { id: 'thorn', name: 'Thorns', note: 'Add or remove thorns', draw: (svg) => drawMushroom(svg, 0, 0, true) },
+      { id: 'shape', name: 'Shape', note: 'Add or remove a mushroom', draw: (svg) => el('rect', { x: 8, y: 8, width: S - 16, height: S - 16, rx: 4, fill: 'none', stroke: 'var(--muted)', 'stroke-dasharray': '3 5' }, svg) },
+    ];
+    for (const d of defs) {
+      const b = document.createElement('button');
+      b.className = 'tool' + (tool === d.id ? ' sel' : '');
+      d.draw(el('svg', { viewBox: `0 0 ${S} ${S}`, width: 44, height: 44 }, b));
+      const label = document.createElement('span');
+      label.innerHTML = `${d.name}<small>${d.note}</small>`;
+      b.appendChild(label);
+      b.onclick = () => { tool = d.id; renderTools(); };
+      box.appendChild(b);
+    }
+  }
+
+  // ---- status ----
+  function setStatus(text, cls) {
+    const s = $('status');
+    s.textContent = text;
+    s.className = cls || '';
+  }
+  function counts() {
+    let mushrooms = 0, thorns = 0;
+    for (const row of state.cells) for (const v of row) { if (v !== GAP) mushrooms++; if (v === 1) thorns++; }
+    return { mushrooms, thorns };
+  }
+  function summary() {
+    const n = counts();
+    setStatus(`${state.rows} × ${state.cols} grid · ${n.mushrooms} mushroom${n.mushrooms === 1 ? '' : 's'} · ${n.thorns} with thorns`);
+  }
+  function progress() {
+    let left = 0;
+    for (const row of marks) for (const v of row) if (v) left++;
+    const thorns = counts().thorns;
+    if (!left && !thorns) setStatus('All clear: no thorns left.', 'good');
+    else setStatus(`${left} click${left === 1 ? '' : 's'} left · ${thorns} mushroom${thorns === 1 ? '' : 's'} with thorns right now.`, 'good');
+  }
+  function changed() {
+    marks = null;
+    save();
+    renderBoard();
+    summary();
+  }
+
+  // ---- board input ----
+  function cellAt(ev) {
+    const box = $('board').getBoundingClientRect();
+    const scale = (ML + state.cols * S + 4) / box.width;
+    const c = Math.floor(((ev.clientX - box.left) * scale - ML) / S);
+    const r = Math.floor(((ev.clientY - box.top) * scale - MT) / S);
+    return r < 0 || c < 0 || r >= state.rows || c >= state.cols ? null : { r, c };
+  }
+  function paintCell(at) {
+    const v = state.cells[at.r][at.c];
+    if (tool === 'thorn') {
+      if (v === GAP || v === paint) return false;
+    } else if ((v === GAP) === (paint === GAP)) {
+      return false;
+    }
+    state.cells[at.r][at.c] = paint;
+    return true;
+  }
+  $('board').addEventListener('pointerdown', (ev) => {
+    const at = cellAt(ev);
+    if (!at) return;
+    ev.preventDefault();
+    const v = state.cells[at.r][at.c];
+    if (marks) {
+      // Following along: this is a click in game.
+      if (v === GAP) return;
+      TBThorns.press(state.cells, at.r, at.c);
+      marks[at.r][at.c] = !marks[at.r][at.c];
+      save();
+      renderBoard();
+      progress();
+      return;
+    }
+    if (tool === 'thorn') {
+      if (v === GAP) return;
+      paint = v === 1 ? 0 : 1;
+    } else {
+      paint = v === GAP ? 0 : GAP;
+    }
+    if (paintCell(at)) changed();
+  });
+  $('board').addEventListener('pointermove', (ev) => {
+    if (paint === null || marks) return;
+    const at = cellAt(ev);
+    if (at && paintCell(at)) changed();
+  });
+  window.addEventListener('pointerup', () => { paint = null; });
+
+  // ---- controls ----
+  function resize() {
+    const rows = Math.max(1, Math.min(12, +$('rows').value || 1));
+    const cols = Math.max(1, Math.min(12, +$('cols').value || 1));
+    state.cells = blank(rows, cols, state.cells);
+    state.rows = rows;
+    state.cols = cols;
+    changed();
+  }
+  $('rows').onchange = resize;
+  $('cols').onchange = resize;
+  $('clear').onclick = () => { state.cells = state.cells.map((row) => row.map((v) => (v === GAP ? GAP : 0))); changed(); };
+  $('edit').onclick = () => { changed(); };
+  // The 6 x 6 puzzle from 17 December 2026; it takes 18 clicks.
+  const SAMPLE = ['oooooT', 'oooTTT', 'ooTToo', 'oTooTo', 'oTTooT', 'TTToTT'];
+  $('sample').onclick = () => {
+    state.rows = SAMPLE.length;
+    state.cols = SAMPLE[0].length;
+    state.cells = SAMPLE.map((row) => [...row].map((ch) => (ch === 'T' ? 1 : 0)));
+    changed();
+  };
+
+  function solve() {
+    const res = TBThorns.solve(state.cells);
+    if (!res.ok) {
+      marks = null;
+      renderBoard();
+      setStatus(res.reason, 'bad');
+      return;
+    }
+    marks = res.clicks;
+    renderBoard();
+    if (!res.count) setStatus('Nothing to do: there are no thorns.', 'good');
+    else setStatus(`Click the ${res.count} ringed mushroom${res.count === 1 ? '' : 's'}, each once.${res.unique ? '' : ' Other answers exist; this one has the fewest clicks.'}`, 'good');
+  }
+  $('solve').onclick = solve;
+  document.addEventListener('keydown', (ev) => {
+    const tag = ev.target && ev.target.tagName;
+    if (ev.key === 'Enter' && tag !== 'BUTTON' && tag !== 'INPUT') { solve(); ev.preventDefault(); }
+  });
+
+  $('copy').onclick = async () => {
+    const grid = state.cells.map((row) => row.map((v) => (v === GAP ? '-' : v ? 'T' : 'o')).join('')).join('\n');
+    const text = `Talebound thorn grid (T = thorns, o = no thorns, - = no mushroom):\n${grid}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      $('copyNote').textContent = 'Copied.';
+    } catch (e) {
+      window.prompt('Copy this text:', text);
+    }
+  };
+
+  load();
+  renderTools();
+  renderBoard();
+  summary();
+})();
+</script>
+</body>
+</html>

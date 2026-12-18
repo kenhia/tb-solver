@@ -2,9 +2,9 @@
   "name": "tb-solver",
   "version": "1.0.0",
   "private": true,
-  "description": "Browser solvers for three Talebound puzzles: piece fitting, flower paths and pipes.",
+  "description": "Browser solvers for four Talebound puzzles: piece fitting, flower paths, pipes and thorns.",
   "license": "MIT",
   "scripts": {
-    "test": "node test.js && node flow-test.js && node pipe-test.js"
+    "test": "node test.js && node flow-test.js && node pipe-test.js && node thorn-test.js"
   }
 }
